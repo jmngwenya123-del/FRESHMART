@@ -1,0 +1,128 @@
+ WITH CTE1 AS (
+  SELECT 
+         Store_id,
+         Transaction_id,
+
+  CAST(Transaction_date AS DATE) AS Analysis_Date,
+  COUNT(DISTINCT Transaction_id) AS Total_Transactions,
+  SUM(Num_Items) AS Total_Items_Sold,
+  SUM(Basket_Value_zar) AS Total_Revenue,
+  COUNT(DISTINCT Customer_id) AS Unique_Customers,
+
+CASE WHEN Customer_id IS NULL 
+THEN 'Unknown Customer'
+ ELSE 'Idenntified Customer'
+ END AS Customers_Status,
+
+ CASE 
+    WHEN is_loyalty_member = 'Yes'
+    THEN 'Loyal Member'
+    WHEN is_loyalty_member = 'No'
+    THEN 'Non-Loyal Customer'
+    ELSE 'Unknown Loyalty Status'
+    END AS Loyalty_Status,
+
+CASE
+    WHEN Basket_Value_zar < 100
+    THEN 'Low Value'
+    WHEN Basket_Value_zar BETWEEN 100 AND 499.99
+    THEN 'Medium Value'
+    WHEN Basket_Value_zar BETWEEN 500 AND 999.99
+    THEN 'High Value'
+    WHEN Basket_Value_Zar BETWEEN 1000 AND 1500
+       THEN 'Premium'
+    ELSE 'Unknown Value'
+    END AS Bucket_Category,
+
+CASE 
+    WHEN Num_Items <= 5
+    THEN 'Small Basket'
+    WHEN Num_Items BETWEEN 6 AND 15
+    THEN 'Medium Basket'
+    WHEN Num_Items BETWEEN 16 AND 25
+    THEN 'Large Basket'
+    WHEN Num_Items BETWEEN 26 AND 35
+    THEN 'Very Large Basket'
+    WHEN Num_Items >36 
+    THEN 'BULK Basket'
+    ELSE 'Unknown Basket Size'
+    END AS Basket_Size
+
+FROM Academy.default.transactions
+GROUP BY Store_id, Transaction_id, Analysis_Date, Customer_id,
+         is_loyalty_member, Num_Items, Basket_Value_zar
+),
+
+ CTE2 AS (
+          SELECT   
+                Store_Name,
+                Store_id,
+                Province,
+                region_manager,
+                has_nearby_competitor,
+                Opened_Year,
+
+    CASE
+        WHEN Store_Format = 'Medium'
+        THEN 'Mini Market'
+        WHEN Store_Format = 'Large'
+        THEN 'Hypermarket'
+        WHEN Store_Format = 'Express'
+        THEN 'CONVIENIENCE STORE'
+        ELSE 'Unknown Store Format'
+        END AS Store_Format_Type,
+    CASE
+        WHEN Floor_Area_Sqm <1000 THEN 'Small Store'
+        WHEN Floor_Area_Sqm BETWEEN 1000 AND 2000 THEN 'Medium Store'
+        WHEN Floor_Area_Sqm BETWEEN 2000 AND 3000 THEN 'Large Store'
+        WHEN Floor_Area_Sqm > 3000 THEN 'Very Large Store'
+        ELSE 'Unknown Store Size'
+        END AS Store_Size,
+    CASE
+        WHEN Competitor_Open_Date IS NULL THEN 'No Competitor'
+        WHEN Competitor_Open_Date IS NOT NULL THEN 'Competitor Present'
+        ELSE 'Unknown Competitor Status'
+        END AS Competitor_Status
+   
+   FROM Academy.default.stores
+   
+),
+
+    CTE3 AS (
+          SELECT
+               Stockout_id,
+               Store_id,
+               CAST(date AS DATE) AS Analysis_Date,
+               COALESCE(Category, 'HouseHold Cleaning') AS Category,
+               coalesce(duration_hours, 0) AS duration_hours,
+               coalesce(note,'No Replenishment Gap-Weekend Delivery Missed') AS note
+
+        FROM Academy.default.stockous
+        
+                
+)
+
+SELECT
+  CTE1.*,
+  CTE2.Store_Name,
+  CTE2.Province,
+  CTE2.region_manager,
+  CTE2.has_nearby_competitor,
+  CTE2.Opened_Year,
+  CTE2.Store_Size,
+  CTE2.Competitor_Status,
+  COALESCE(CTE3.Category, 'HouseHold Cleaning') AS Category,
+  COALESCE(CTE3.note, 'No Replenishment Gap-Weekend Delivery Missed') AS note,
+  CASE  
+    WHEN CTE3.duration_hours <= 5 THEN 'Critical'
+    WHEN CTE3.duration_hours BETWEEN 5 AND 10 THEN 'High'
+    WHEN CTE3.duration_hours BETWEEN 10 AND 15 THEN 'Medium'
+    WHEN CTE3.duration_hours IS NULL THEN 'No Stockout'
+    ELSE 'Low'
+    END AS Stockout_Duration
+FROM CTE1
+LEFT JOIN CTE2
+ON CTE1.Store_id = CTE2.Store_id
+LEFT JOIN CTE3
+ON CTE1.Store_id = CTE3.Store_id
+AND CTE1.Analysis_Date = CTE3.Analysis_Date          
